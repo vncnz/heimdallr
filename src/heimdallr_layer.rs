@@ -2,7 +2,7 @@ use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState}, delegate_compositor, delegate_layer, delegate_output, delegate_registry, delegate_shm, output::{OutputHandler, OutputState}, registry::{ProvidesRegistryState, RegistryState}, registry_handlers, shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure}, shm::{Shm, ShmHandler, slot::{Buffer, SlotPool}}
 };
 use wayland_client::{Connection, QueueHandle, protocol::{wl_compositor, wl_output::WlOutput, wl_region, wl_shm}};
-use cairo::{Context, Format, ImageSurface, FontSlant};
+use cairo::{Context, Format, ImageSurface};
 
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,8 @@ use crate::{config::{Config, FrameColor}, data::{AlarmIcon, BatteryDevice, IconC
 const CORNER_SIZE: u32 = 32;
 const PILL_SURFACE_WIDTH: u32 = 1200;
 const PILL_SURFACE_HEIGHT: u32 = 128;
+const VERTICAL_PILL_SURFACE_WIDTH: u32 = 128;
+const VERTICAL_PILL_SURFACE_HEIGHT: u32 = 600;
 const WORKSPACE_SURFACE_WIDTH: u32 = 60;
 const WORKSPACE_SURFACE_HEIGHT: u32 = 200;
 
@@ -318,7 +320,7 @@ impl HeimdallrLayer {
         cr.set_operator(cairo::Operator::Clear);
         cr.paint().unwrap();
         cr.set_operator(cairo::Operator::Over);
-        self.draw_test_pill(&cr, surface.width);
+        self.draw_test_pill(&cr, surface.width, surface.height);
 
         buffer.attach_to(surface.layer.wl_surface()).unwrap();
         surface.layer.wl_surface().damage_buffer(0, 0, surface.width as i32, surface.height as i32);
@@ -440,7 +442,7 @@ impl HeimdallrLayer {
         self.workspace_surface = Some(surface);
     }
 
-    fn draw_test_pill (&mut self, cr: &Context, surface_width: u32) {
+    fn draw_test_pill (&mut self, cr: &Context, surface_width: u32, surface_height: u32) {
         self.pills_are_animating = false;
 
         if self.pill_container.needs_recalc {
@@ -472,10 +474,26 @@ impl HeimdallrLayer {
             FrameColor::None /* | FrameColor::Random */ => None
         };
 
-        let (rect_width, rect_height) = self.pill_container.get_current_rect();
+        let (rect_width, rect_height) = if matches!(self.config.style, crate::config::BoxStyle::VerticalPill) {
+            let width = 72.0;
+            let height = self.pill_container.get_current_rect().1.max(72.0);
+            (width, height)
+        } else {
+            self.pill_container.get_current_rect()
+        };
         let (rect_width_end, _rect_height_end) = self.pill_container.get_desired_rect();
-        let rect_left = (surface_width as f64 - rect_width) / 2.0;
-        let rect_left_end = (surface_width as f64 - rect_width_end) / 2.0;
+
+        let (rect_left, rect_top) = match self.config.style {
+            crate::config::BoxStyle::VerticalPill => {
+                let left = 12.0;
+                let top = (surface_height as f64 - rect_height - 12.0).max(12.0);
+                (left, top)
+            }
+            _ => {
+                let left = (surface_width as f64 - rect_width) / 2.0;
+                (left, 2.0)
+            }
+        };
 
         let mut pill_bg_steps = vec![(0.0, pill_bg_color)];
 
@@ -490,10 +508,14 @@ impl HeimdallrLayer {
             pill_bg_steps = steps;
         }
 
-        let rect_top = match self.config.style {
+        let final_rect_top = match self.config.style {
             crate::config::BoxStyle::Notch => {
                 rounded_notch_gradient(&cr, rect_left, -1.0, rect_width, rect_height, r, pill_bg_steps, crate::utils::GradientDirection::Horizontal, false, pill_border_color);
                 0.0
+            },
+            crate::config::BoxStyle::VerticalPill => {
+                rounded_rect_gradient(&cr, rect_left, rect_top, rect_width, rect_height, r, pill_bg_steps, crate::utils::GradientDirection::Vertical, false, pill_border_color);
+                rect_top
             },
             _ => {
                 rounded_rect_gradient(&cr, rect_left, 2.0, rect_width, rect_height, r, pill_bg_steps, crate::utils::GradientDirection::Horizontal, false, pill_border_color);
@@ -501,7 +523,7 @@ impl HeimdallrLayer {
             }
         };
 
-        self.pill_container.draw(&cr, rect_width_end, rect_height, rect_left_end, rect_top);
+        self.pill_container.draw(&cr, rect_width_end, rect_height, rect_left, final_rect_top);
     }
 
     fn draw_corner(cr: &Context, corner: Corner) {
@@ -573,12 +595,24 @@ impl HeimdallrLayer {
 
         let surface = compositor.create_surface(qh);
         let layer = layer_shell.create_layer_surface(qh, surface, Layer::Overlay, Some("heimdallr-pill"), output);
-        layer.set_anchor(Anchor::TOP);
-        layer.set_size(PILL_SURFACE_WIDTH, PILL_SURFACE_HEIGHT);
-        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-        layer.wl_surface().set_input_region(Some(&empty_region));
-        layer.commit();
-        self.pill_surface = Some(RenderSurface::new(layer, PILL_SURFACE_WIDTH, PILL_SURFACE_HEIGHT, None));
+        match self.config.style {
+            crate::config::BoxStyle::VerticalPill => {
+                layer.set_anchor(Anchor::BOTTOM | Anchor::LEFT);
+                layer.set_size(VERTICAL_PILL_SURFACE_WIDTH, VERTICAL_PILL_SURFACE_HEIGHT);
+                layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+                layer.wl_surface().set_input_region(Some(&empty_region));
+                layer.commit();
+                self.pill_surface = Some(RenderSurface::new(layer, VERTICAL_PILL_SURFACE_WIDTH, VERTICAL_PILL_SURFACE_HEIGHT, None));
+            }
+            _ => {
+                layer.set_anchor(Anchor::TOP);
+                layer.set_size(PILL_SURFACE_WIDTH, PILL_SURFACE_HEIGHT);
+                layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+                layer.wl_surface().set_input_region(Some(&empty_region));
+                layer.commit();
+                self.pill_surface = Some(RenderSurface::new(layer, PILL_SURFACE_WIDTH, PILL_SURFACE_HEIGHT, None));
+            }
+        }
 
         // Workspace indicator surface (right margin, centered vertically)
         let surface = compositor.create_surface(qh);

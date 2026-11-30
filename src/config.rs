@@ -6,6 +6,7 @@ use serde::Deserialize;
 pub enum BoxStyle {
     Pill,
     Notch,
+    VerticalPill,
 }
 
 impl Default for BoxStyle {
@@ -25,6 +26,7 @@ impl<'de> Deserialize<'de> for BoxStyle {
             serde_json::Value::Null => Ok(Self::Pill),
             serde_json::Value::String(s) if s == "pill" => Ok(Self::Pill),
             serde_json::Value::String(s) if s == "notch" => Ok(Self::Notch),
+            serde_json::Value::String(s) if s == "vertical-pill" => Ok(Self::VerticalPill),
             _ => {
                 eprintln!("Invalid boxstyle in JSON configuration: {:?}; using pill", value);
                 Ok(Self::Pill)

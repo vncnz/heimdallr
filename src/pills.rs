@@ -6,7 +6,7 @@ use std::{collections::HashMap, time::{Duration, Instant}};
 use colored::Colorize;
 
 use crate::{
-    config::Config, countdown::Countdown, data::{AlarmIcon, BatteryDevice, UPowerDeviceKind}, dbg_println, niri::WindowInfo, security::MicCameraStatus, utils::{cr_text_layout, ease, get_color_gradient, rounded_rect_gradient, select_icon}
+    config::{BoxStyle, Config}, countdown::Countdown, data::{AlarmIcon, BatteryDevice, UPowerDeviceKind}, dbg_println, niri::WindowInfo, security::MicCameraStatus, utils::{cr_text_layout, ease, get_color_gradient, rounded_rect_gradient, select_icon}
 };
 
 pub static PILL_FONT_SIZE: f64 = 14.0;
@@ -85,6 +85,7 @@ impl AnimationState {
             self.animation_from = self.current_size;
             self.target_size = t;
             self.animation_start = Some(Instant::now());
+            // dbg_println!("{} animation_start set to {:?}", "PillModuleBase".blue(), self.animation_start);
         }
 
         changed
@@ -200,7 +201,21 @@ pub struct PillModuleClock {
 
 impl PillModuleTrait for PillModuleClock {
     fn draw(&mut self, cr: &Context, rect_width: f64, rect_height: f64, x: f64, y: f64) {
-        // rounded_rect_gradient(&cr, x, y, rect_width, rect_height, 0.0, vec![(0.0, (1.0, 0.0, 0.0, 0.5))], crate::utils::GradientDirection::Horizontal, false, None);
+        if rect_width >= 72.0 {
+            if let Some(text) = self.base.cached_text.clone() {
+                if let Some((hours, minutes)) = text.split_once(':') {
+                    cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
+                    let (hours_layout, hours_size) = cr_text_layout(cr, hours, 18.0, None).unwrap();
+                    let (minutes_layout, minutes_size) = cr_text_layout(cr, minutes, 18.0, None).unwrap();
+                    let total_height = hours_size.1 + minutes_size.1 + 2.0;
+                    cr.move_to(x + (rect_width - hours_size.0) / 2.0, y + (rect_height - total_height) / 2.0);
+                    pangocairo::functions::show_layout(cr, &hours_layout);
+                    cr.move_to(x + (rect_width - minutes_size.0) / 2.0, y + (rect_height - total_height) / 2.0 + hours_size.1 + 2.0);
+                    pangocairo::functions::show_layout(cr, &minutes_layout);
+                    return;
+                }
+            }
+        }
         self.base.draw_centered(cr, rect_width, rect_height, x, y);
     }
 
@@ -238,20 +253,37 @@ pub struct PillModuleCountdown {
     base: PillModuleBase,
     animation: AnimationState,
     last_status: (bool, String),
-    timer: Countdown
+    timer: Countdown,
+    style: BoxStyle,
 }
 
 impl PillModuleTrait for PillModuleCountdown {
     fn draw(&mut self, cr: &Context, rect_width: f64, rect_height: f64, x: f64, y: f64) {
+        if self.style == BoxStyle::VerticalPill && self.timer.is_active() {
+            let progress = if self.last_status.0 {
+                1.0
+            } else if self.timer.direction == crate::countdown::CountdownDirection::Down {
+                self.timer.progress().clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let gauge_color = if self.last_status.0 {
+                (1.0, 0.2, 0.2, 1.0)
+            } else {
+                get_color_gradient(progress * 0.5)
+            };
+            let symbol = if self.last_status.0 { "󱫌" } else { "󱫡" };
+
+            draw_vertical_gauge(cr, (x, y), rect_width, symbol, &self.last_status.1, progress, gauge_color);
+            return;
+        }
 
         if self.last_status.0 {
             let r = 2.0;
-            rounded_rect_gradient(&cr, x + PILL_MARGIN / 2.0, y + 3.0, rect_width - PILL_MARGIN, rect_height - 6.0, r, vec![(0.0, get_color_gradient(1.0))], crate::utils::GradientDirection::Horizontal, false, None); // Alternative red: (1.0, 0.0, 0.41, 1.0)
+            rounded_rect_gradient(&cr, x + PILL_MARGIN / 2.0, y + 3.0, rect_width - PILL_MARGIN, rect_height - 6.0, r, vec![(0.0, get_color_gradient(1.0))], crate::utils::GradientDirection::Horizontal, false, None);
         }
 
         self.base.draw_centered(&cr, rect_width, rect_height, x, y);
-
-        // self.base.draw_centered(cr, rect_width, rect_height, x, y);
     }
 
     fn animation_state(&mut self) -> &mut AnimationState {
@@ -260,12 +292,13 @@ impl PillModuleTrait for PillModuleCountdown {
 }
 
 impl PillModuleCountdown {
-    pub fn new() -> Self {
+    pub fn new(style: BoxStyle) -> Self {
         PillModuleCountdown {
-            base: PillModuleBase::new(), // with_size((58.0, 20.0)),
+            base: PillModuleBase::new(),
             animation: AnimationState::new(),
             last_status: (false, "".into()),
-            timer: Countdown::new()
+            timer: Countdown::new(),
+            style,
         }
     }
 
@@ -276,20 +309,20 @@ impl PillModuleCountdown {
         }
 
         let target = if self.timer.is_active() {
-            let w = if status { 1.0 } else { self.timer.get_warning() };
-            let icon = if status { "󱫌" } else { "󱫡" };
-            let color = if status { (0.0, 0.0, 0.0, 1.0) } else { get_color_gradient(w) };
-            let text: &str = if self.timer.is_active() { &format!("{icon} {time}") } else { "" };
-
-            let (layout, sizes) = cr_text_layout(&cr, &text, PILL_FONT_SIZE, None).unwrap();
-            let target = if self.timer.is_active() { (sizes.0, sizes.1) } else { (0.0, 0.0) };
-
-            self.base.set_layout(layout, target, text.to_string(), color);
-            // dbg_println!("{} {target:?}", "countdown target".blue());
-            target
+            if self.style == BoxStyle::VerticalPill {
+                self.base.clear();
+                (72.0, 72.0)
+            } else {
+                let w = if status { 1.0 } else { self.timer.get_warning() };
+                let icon = if status { "󱫌" } else { "󱫡" };
+                let color = if status { (0.0, 0.0, 0.0, 1.0) } else { get_color_gradient(w) };
+                let text = format!("{icon} {time}");
+                let (layout, sizes) = cr_text_layout(cr, &text, PILL_FONT_SIZE, None).unwrap();
+                self.base.set_layout(layout, sizes, text, color);
+                sizes
+            }
         } else {
             self.base.clear();
-            // dbg_println!("{} zero", "countdown target".blue());
             (0.0, 0.0)
         };
         self.last_status = (status, time.clone());
@@ -395,14 +428,31 @@ pub struct PillModuleWarnings {
     icons: Vec<AlarmIcon>,
     bases: Vec<PillModuleBase>,
     animation: AnimationState,
+    style: BoxStyle,
 }
 
 impl PillModuleTrait for PillModuleWarnings {
     fn draw(&mut self, cr: &Context, _rect_width: f64, rect_height: f64, x: f64, y: f64) {
-        // rounded_rect_gradient(&cr, x, y, _rect_width, rect_height, 0.0, vec![(0.0, (1.0, 0.0, 0.0, 0.35))], crate::utils::GradientDirection::Horizontal, false, None);
+        if self.style == BoxStyle::VerticalPill {
+            for (index, icon) in self.icons.iter().enumerate() {
+                let gauge_y = y + index as f64 * 72.0;
+                let value = format!("{:.0}%", (icon.warn.clamp(0.0, 1.0) * 100.0).round());
+                let color = get_color_gradient(icon.warn);
+
+                draw_vertical_gauge(
+                    cr,
+                    (x, gauge_y),
+                    72.0,
+                    &icon.symbol,
+                    &value,
+                    icon.warn,
+                    color,
+                );
+            }
+            return;
+        }
 
         let mut x = x + PILL_MARGIN;
-
         for b in &self.bases {
             let width = b.cached_sizes.unwrap_or_default().0;
             b.draw_centered(cr, width, rect_height, x, y);
@@ -421,11 +471,12 @@ impl PillModuleTrait for PillModuleWarnings {
 }
 
 impl PillModuleWarnings {
-    pub fn new() -> Self {
+    pub fn new(style: BoxStyle) -> Self {
         PillModuleWarnings {
             icons: Vec::new(),
             bases: Vec::new(),
             animation: AnimationState::new(),
+            style,
         }
     }
 
@@ -445,13 +496,18 @@ impl PillModuleWarnings {
             self.bases.push(base);
         }
 
-        let changed = w != self.animation.target_size.0;
-        // dbg_println!("{} w:{w} target:{} current:{} changed:{changed}", "PillWarnings update_data icon".red(), self.animation.target_size.0, self.animation.current_size.0);
+        let desired = if self.style == BoxStyle::VerticalPill {
+            if self.icons.is_empty() {
+                (0.0, 0.0)
+            } else {
+                (72.0, (self.icons.len() as f64) * 72.0)
+            }
+        } else {
+            (w, 20.0)
+        };
+        let changed = desired != self.animation.target_size;
         if changed {
-            let sizes = (w, 20.0);
-            // let old = self.animation.target_size;
-            // dbg_println!("{} new_target:{sizes:?} old_target:{old:?}", "PillWarnings update_data".blue());
-            (true, self.animation.set_target(sizes))
+            (true, self.animation.set_target(desired))
         } else {
             (false, false)
         }
@@ -954,6 +1010,7 @@ enum PillMode {
 
 pub struct Pill {
     mode: PillMode,
+    style: BoxStyle,
     last_notification: Option<crate::notifications::Notification>,
     animation: AnimationState,
     // dummy_surface: cairo::ImageSurface,
@@ -1022,6 +1079,7 @@ impl Pill {
         let dummy_context = Context::new(&dummy_surface).unwrap();
         Pill {
             mode: PillMode::Normal,
+            style: config.style,
             last_notification: None,
             animation: AnimationState::new(),
             // dummy_surface,
@@ -1032,10 +1090,10 @@ impl Pill {
 
             pill_clock: PillModuleClock::new(),
             pill_battery: PillModuleLaptopBattery::new(),
-            pill_warnings: PillModuleWarnings::new(),
+            pill_warnings: PillModuleWarnings::new(config.style),
             pill_security: PillModuleSecurity::new(),
             pill_niri: PillModuleNiri::new(),
-            pill_countdown: PillModuleCountdown::new(),
+            pill_countdown: PillModuleCountdown::new(config.style),
             pill_devices: PillModuleDevices::new(config.show_devices_battery_max_level),
             pill_notification_full: PillNotificationFull::new(),    
             pill_clock_rect: (0.0, 0.0),
@@ -1222,11 +1280,24 @@ impl Pill {
     fn draw_normal(&mut self, cr: &Context, _rect_width: f64, rect_height: f64, x: f64, y: f64) {
         self.sync_child_rects_for_draw();
 
-        let mut x = x;
-        for (rect, module) in self.normal_rects_mut() {
-            if rect.0 > 0.0 {
-                module.draw(cr, rect.0, rect_height, x, y);
-                x += rect.0;
+        if self.style == BoxStyle::VerticalPill {
+            let mut module_y = y + PILL_MARGIN;
+            let mut rects = self.normal_rects_mut();
+            rects.reverse();
+            for (rect, module) in rects {
+                if rect.0 > 0.0 {
+                    let module_height = rect.1.max(72.0);
+                    module.draw(cr, 72.0, module_height, x, module_y);
+                    module_y += module_height;
+                }
+            }
+        } else {
+            let mut module_x = x;
+            for (rect, module) in self.normal_rects_mut() {
+                if rect.0 > 0.0 {
+                    module.draw(cr, rect.0, rect_height, module_x, y);
+                    module_x += rect.0;
+                }
             }
         }
     }
@@ -1268,8 +1339,25 @@ impl Pill {
         dbg_println!("{} recalculate_normal_target rect_width:{rect_width:?}", "PillContainer".blue());
         dbg_println!("{} recalculate_normal_target rects: clock:{:?} battery:{:?} warnings:{:?} countdown:{:?} security:{:?} niri:{:?} devices:{:?}", "PillContainer".blue(), self.pill_clock_rect, self.pill_battery_rect, self.pill_warnings_rect, self.pill_countdown_rect, self.pill_security_rect, self.pill_niri_rect, self.pill_devices_rect);
 
-        let rect_height = 26.0;
-        let fake_width = rect_width - PILL_MARGIN * 2.0; //? Well, it's a bit of a hack, but it works. We reuse the same anomation system of components, but we don't want to add margins in this case. Margins are already added in set_target, so we can just subtract them here.
+        let rect_height = if self.style == BoxStyle::VerticalPill {
+            let mut total_height = 0.0;
+            let mut modules = self.normal_modules_mut();
+            for module in modules.iter_mut() {
+                let desired = module.get_desired_rect();
+                if desired.0 > 0.0 {
+                    total_height += desired.1.max(72.0);
+                }
+            }
+            total_height.max(72.0)
+        } else {
+            26.0
+        };
+        let fake_width = if self.style == BoxStyle::VerticalPill {
+            60.0
+        } else {
+            rect_width - PILL_MARGIN * 2.0
+        };
+
         match self.mode {
             PillMode::Normal => {
                 self.animation.set_target((fake_width, rect_height));
@@ -1285,4 +1373,40 @@ impl Pill {
             *rect = module.get_current_rect();
         }
     }
+}
+
+pub fn draw_vertical_gauge(
+    cr: &Context,
+    position: (f64, f64),
+    size: f64,
+    center_symbol: &str,
+    bottom_text: &str,
+    gauge_value: f64,
+    gauge_color: (f64, f64, f64, f64),
+) {
+    let (x, y) = position;
+    let cx = x + size / 2.0;
+    let cy = y + size * 28.0 / 72.0;
+    let radius = size * 22.0 / 72.0;
+    let start = 135.0_f64.to_radians();
+    let sweep = std::f64::consts::TAU * 0.75;
+
+    cr.set_source_rgba(1.0, 1.0, 1.0, 0.14);
+    cr.set_line_width((size * 4.0 / 72.0).max(2.0));
+    cr.arc(cx, cy, radius, start, start + sweep);
+    cr.stroke().unwrap();
+
+    cr.set_source_rgba(gauge_color.0, gauge_color.1, gauge_color.2, gauge_color.3);
+    cr.arc(cx, cy, radius, start, start + sweep * gauge_value.clamp(0.0, 1.0));
+    cr.stroke().unwrap();
+
+    let (symbol_layout, symbol_size) = cr_text_layout(cr, center_symbol, PILL_FONT_SIZE, None).unwrap();
+    cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
+    cr.move_to(cx - symbol_size.0 / 2.0, cy - symbol_size.1 / 2.0);
+    pangocairo::functions::show_layout(cr, &symbol_layout);
+
+    let (value_layout, value_size) = cr_text_layout(cr, bottom_text, 9.0, None).unwrap();
+    let circle_bottom = cy + radius;
+    cr.move_to(cx - value_size.0 / 2.0, circle_bottom - value_size.1 / 2.0);
+    pangocairo::functions::show_layout(cr, &value_layout);
 }
