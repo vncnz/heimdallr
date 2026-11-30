@@ -475,8 +475,8 @@ impl HeimdallrLayer {
         };
 
         let (rect_width, rect_height) = if matches!(self.config.style, crate::config::BoxStyle::VerticalPill) {
-            let width = 72.0;
-            let height = self.pill_container.get_current_rect().1.max(72.0);
+            let width = crate::pills::VERTICAL_PILL_MODULE_SIZE;
+            let height = self.pill_container.get_current_rect().1.max(crate::pills::VERTICAL_PILL_MODULE_SIZE);
             (width, height)
         } else {
             self.pill_container.get_current_rect()

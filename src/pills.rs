@@ -11,6 +11,7 @@ use crate::{
 
 pub static PILL_FONT_SIZE: f64 = 14.0;
 pub static PILL_MARGIN: f64 = 6.0;
+pub static VERTICAL_PILL_MODULE_SIZE: f64 = 60.0;
 
 pub struct AnimationState {
     current_size: (f64, f64),
@@ -201,7 +202,7 @@ pub struct PillModuleClock {
 
 impl PillModuleTrait for PillModuleClock {
     fn draw(&mut self, cr: &Context, rect_width: f64, rect_height: f64, x: f64, y: f64) {
-        if rect_width >= 72.0 {
+        if rect_width >= VERTICAL_PILL_MODULE_SIZE {
             if let Some(text) = self.base.cached_text.clone() {
                 if let Some((hours, minutes)) = text.split_once(':') {
                     cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
@@ -311,7 +312,7 @@ impl PillModuleCountdown {
         let target = if self.timer.is_active() {
             if self.style == BoxStyle::VerticalPill {
                 self.base.clear();
-                (72.0, 72.0)
+                (VERTICAL_PILL_MODULE_SIZE, VERTICAL_PILL_MODULE_SIZE)
             } else {
                 let w = if status { 1.0 } else { self.timer.get_warning() };
                 let icon = if status { "󱫌" } else { "󱫡" };
@@ -435,14 +436,14 @@ impl PillModuleTrait for PillModuleWarnings {
     fn draw(&mut self, cr: &Context, _rect_width: f64, rect_height: f64, x: f64, y: f64) {
         if self.style == BoxStyle::VerticalPill {
             for (index, icon) in self.icons.iter().enumerate() {
-                let gauge_y = y + index as f64 * 72.0;
+                let gauge_y = y + index as f64 * VERTICAL_PILL_MODULE_SIZE;
                 let value = format!("{:.0}%", (icon.warn.clamp(0.0, 1.0) * 100.0).round());
                 let color = get_color_gradient(icon.warn);
 
                 draw_vertical_gauge(
                     cr,
                     (x, gauge_y),
-                    72.0,
+                    VERTICAL_PILL_MODULE_SIZE,
                     &icon.symbol,
                     &value,
                     icon.warn,
@@ -500,7 +501,7 @@ impl PillModuleWarnings {
             if self.icons.is_empty() {
                 (0.0, 0.0)
             } else {
-                (72.0, (self.icons.len() as f64) * 72.0)
+                (VERTICAL_PILL_MODULE_SIZE, (self.icons.len() as f64) * VERTICAL_PILL_MODULE_SIZE)
             }
         } else {
             (w, 20.0)
@@ -1281,13 +1282,21 @@ impl Pill {
         self.sync_child_rects_for_draw();
 
         if self.style == BoxStyle::VerticalPill {
-            let mut module_y = y + PILL_MARGIN;
             let mut rects = self.normal_rects_mut();
             rects.reverse();
+
+            let mut active_height = 0.0;
+            for (rect, _) in rects.iter_mut() {
+                if rect.0 > 0.0 {
+                    active_height += rect.1.max(VERTICAL_PILL_MODULE_SIZE);
+                }
+            }
+            let mut module_y = y + rect_height - PILL_MARGIN - active_height;
+
             for (rect, module) in rects {
                 if rect.0 > 0.0 {
-                    let module_height = rect.1.max(72.0);
-                    module.draw(cr, 72.0, module_height, x, module_y);
+                    let module_height = rect.1.max(VERTICAL_PILL_MODULE_SIZE);
+                    module.draw(cr, VERTICAL_PILL_MODULE_SIZE, module_height, x, module_y);
                     module_y += module_height;
                 }
             }
@@ -1345,10 +1354,10 @@ impl Pill {
             for module in modules.iter_mut() {
                 let desired = module.get_desired_rect();
                 if desired.0 > 0.0 {
-                    total_height += desired.1.max(72.0);
+                    total_height += desired.1.max(VERTICAL_PILL_MODULE_SIZE);
                 }
             }
-            total_height.max(72.0)
+            total_height.max(VERTICAL_PILL_MODULE_SIZE)
         } else {
             26.0
         };
@@ -1386,13 +1395,13 @@ pub fn draw_vertical_gauge(
 ) {
     let (x, y) = position;
     let cx = x + size / 2.0;
-    let cy = y + size * 28.0 / 72.0;
-    let radius = size * 22.0 / 72.0;
+    let cy = y + size * 23.0 / 60.0;
+    let radius = size * 18.0 / 60.0;
     let start = 135.0_f64.to_radians();
     let sweep = std::f64::consts::TAU * 0.75;
 
     cr.set_source_rgba(1.0, 1.0, 1.0, 0.14);
-    cr.set_line_width((size * 4.0 / 72.0).max(2.0));
+    cr.set_line_width((size * 3.5 / 60.0).max(2.0));
     cr.arc(cx, cy, radius, start, start + sweep);
     cr.stroke().unwrap();
 
@@ -1401,11 +1410,11 @@ pub fn draw_vertical_gauge(
     cr.stroke().unwrap();
 
     let (symbol_layout, symbol_size) = cr_text_layout(cr, center_symbol, PILL_FONT_SIZE, None).unwrap();
-    cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
+    cr.set_source_rgba(gauge_color.0, gauge_color.1, gauge_color.2, gauge_color.3);
     cr.move_to(cx - symbol_size.0 / 2.0, cy - symbol_size.1 / 2.0);
     pangocairo::functions::show_layout(cr, &symbol_layout);
 
-    let (value_layout, value_size) = cr_text_layout(cr, bottom_text, 9.0, None).unwrap();
+    let (value_layout, value_size) = cr_text_layout(cr, bottom_text, 11.0, None).unwrap();
     let circle_bottom = cy + radius;
     cr.move_to(cx - value_size.0 / 2.0, circle_bottom - value_size.1 / 2.0);
     pangocairo::functions::show_layout(cr, &value_layout);
