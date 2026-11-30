@@ -336,10 +336,29 @@ pub struct PillModuleLaptopBattery {
     base: PillModuleBase,
     animation: AnimationState,
     battery: Option<crate::battery::BatteryStats>,
+    style: BoxStyle,
+    vertical_display: Option<(String, String, (f64, f64, f64, f64))>,
 }
 
 impl PillModuleTrait for PillModuleLaptopBattery {
     fn draw(&mut self, cr: &Context, rect_width: f64, rect_height: f64, x: f64, y: f64) {
+        if self.style == BoxStyle::VerticalPill {
+            if let (Some(battery), Some((icon, eta, color))) =
+                (&self.battery, &self.vertical_display)
+            {
+                draw_vertical_gauge(
+                    cr,
+                    (x, y),
+                    VERTICAL_PILL_MODULE_SIZE,
+                    icon,
+                    eta,
+                    battery.percentage / 100.0,
+                    *color,
+                );
+            }
+            return;
+        }
+
         self.base.draw_centered(cr, rect_width, rect_height, x, y);
     }
 
@@ -349,16 +368,24 @@ impl PillModuleTrait for PillModuleLaptopBattery {
 }
 
 impl PillModuleLaptopBattery {
-    pub fn new() -> Self {
+    pub fn new(style: BoxStyle) -> Self {
         PillModuleLaptopBattery {
             base: PillModuleBase::new(),
             animation: AnimationState::new(),
             battery: None,
+            style,
+            vertical_display: None,
         }
     }
 
-    pub fn update_data(&mut self, cr: &cairo::Context, battery: Option<crate::battery::BatteryStats>, show_watts: bool) -> bool {
+    pub fn update_data(
+        &mut self,
+        cr: &cairo::Context,
+        battery: Option<crate::battery::BatteryStats>,
+        show_watts: bool,
+    ) -> bool {
         self.battery = battery;
+        self.vertical_display = None;
 
         let target = if let Some(bat) = &self.battery {
             if bat.state == crate::battery::BatteryState::FullyCharged {
@@ -369,35 +396,48 @@ impl PillModuleLaptopBattery {
                 let hours = total_mins / 60;
                 let minutes = total_mins % 60;
 
-                let eta = match (hours, minutes) {
+                let format_eta = |show_minutes: bool| match (hours, minutes) {
                     (0, 0) => "now".to_string(),
                     (0, m) => format!("{}m", m),
                     (1, m) => format!("1h{}m", m),
                     (h, m) => {
-                        if show_watts { format!("{h}h") }
-                        else { format!("{h}h{m}m") }
+                        if !show_minutes {
+                            format!("{h}h")
+                        } else {
+                            format!("{h}h{m}m")
+                        }
                     }
                 };
+                let eta = format_eta(!show_watts);
 
                 let flow = match bat.flow {
                     Some(f) => f.round(),
-                    None => 0.0
+                    None => 0.0,
                 };
 
-                let bat_symb: String = match (&bat.state, show_watts) {
-                    (crate::battery::BatteryState::Charging, true) => format!("󱐋 {} / {}W", eta, flow),
-                    (crate::battery::BatteryState::Charging, false) => format!("󱐋 {}", eta),
-                    (crate::battery::BatteryState::Discharging, true) => format!("󰯆 {} / {}W", eta, flow),
-                    (crate::battery::BatteryState::Discharging, false) => format!("󰯆 {}", eta),
-                    (crate::battery::BatteryState::NotCharging, _) => "󱧥".into(),
+                let battery_icon: String = match bat.state {
+                    crate::battery::BatteryState::Charging => "󱐋".into(),
+                    crate::battery::BatteryState::Discharging => "󰯆".into(),
+                    crate::battery::BatteryState::NotCharging => "󱧥".into(),
                     _ => {
-                        let slice: &[&str] = &[
-                            "󰂎", "󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹",
-                        ].as_slice();
+                        let slice: &[&str] =
+                            &["󰂎", "󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"].as_slice();
                         select_icon(0.0, 100.0, bat.percentage, slice)
                             .unwrap()
                             .into()
                     }
+                };
+
+                let bat_symb = match (&bat.state, show_watts) {
+                    (crate::battery::BatteryState::Charging, true)
+                    | (crate::battery::BatteryState::Discharging, true) => {
+                        format!("{battery_icon} {eta} / {flow}W")
+                    }
+                    (crate::battery::BatteryState::Charging, false)
+                    | (crate::battery::BatteryState::Discharging, false) => {
+                        format!("{battery_icon} {eta}")
+                    }
+                    _ => battery_icon.clone(),
                 };
 
                 let bat_color = match bat.state {
@@ -410,9 +450,15 @@ impl PillModuleLaptopBattery {
                     _ => (1.0, 1.0, 1.0, 0.4),
                 };
 
+                self.vertical_display = Some((battery_icon, format_eta(true), bat_color));
+
                 let (layout, sizes) = cr_text_layout(&cr, &bat_symb, PILL_FONT_SIZE, None).unwrap();
                 self.base.set_layout(layout, sizes, bat_symb, bat_color);
-                sizes
+                if self.style == BoxStyle::VerticalPill {
+                    (VERTICAL_PILL_MODULE_SIZE, VERTICAL_PILL_MODULE_SIZE)
+                } else {
+                    sizes
+                }
             }
         } else {
             self.base.clear();
@@ -629,11 +675,31 @@ pub struct PillModuleDevices {
     batteries: Vec<BatteryDevice>,
     bases: Vec<PillModuleBase>,
     animation: AnimationState,
-    max_percentage: f64
+    max_percentage: f64,
+    style: BoxStyle,
 }
 
 impl PillModuleTrait for PillModuleDevices {
     fn draw(&mut self, cr: &Context, _rect_width: f64, rect_height: f64, x: f64, y: f64) {
+        if self.style == BoxStyle::VerticalPill {
+            for (index, battery) in self.batteries.iter()
+                .filter(|battery| battery.percentage <= self.max_percentage)
+                .enumerate()
+            {
+                let icon = Self::icon_for_device(battery);
+                let gauge_y = y + index as f64 * VERTICAL_PILL_MODULE_SIZE;
+                draw_vertical_gauge(
+                    cr,
+                    (x, gauge_y),
+                    VERTICAL_PILL_MODULE_SIZE,
+                    icon,
+                    &format!("{:.0}%", battery.percentage.clamp(0.0, 100.0)),
+                    battery.percentage / 100.0,
+                    get_color_gradient(battery.warn),
+                );
+            }
+            return;
+        }
 
         // rounded_rect_gradient(&cr, x, y, _rect_width, rect_height, 0.0, vec![(0.0, (1.0, 0.0, 0.0, 0.5))], crate::utils::GradientDirection::Horizontal, false, None);
 
@@ -658,38 +724,25 @@ impl PillModuleTrait for PillModuleDevices {
 }
 
 impl PillModuleDevices {
-    pub fn new(max_percentage: f64) -> Self {
+    pub fn new(max_percentage: f64, style: BoxStyle) -> Self {
         PillModuleDevices {
             batteries: Vec::new(),
             bases: Vec::new(),
             animation: AnimationState::new(),
-            max_percentage: max_percentage
+            max_percentage,
+            style,
         }
     }
 
     pub fn update_data(&mut self, cr: &cairo::Context, batteries: Vec<BatteryDevice>) -> bool {
-        // let changed_size = self.batteries.len() != batteries.len();
+        let data_changed = self.batteries != batteries;
         self.batteries = batteries;
         
         let mut w = 0.0;
         self.bases = Vec::new();
         for b in &self.batteries {
             if b.percentage <= self.max_percentage {
-                let icon = match (&b.kind, b.is_bluetooth) {
-                    (UPowerDeviceKind::Mouse, true) => "󰦋",
-                    (UPowerDeviceKind::Mouse, false) => "󰍽",
-                    (UPowerDeviceKind::Phone, true) => "󰏳",
-                    (UPowerDeviceKind::Phone, false) => "󰏲",
-                    (UPowerDeviceKind::Tablet, _) => "",
-                    (UPowerDeviceKind::RemoteControl, _) => "󰻅",
-                    (UPowerDeviceKind::Speakers, _) => "󰦢",
-                    (UPowerDeviceKind::Headphones, true) => "󰥰",
-                    (UPowerDeviceKind::Headset, true) => "󰥰",
-                    (UPowerDeviceKind::GamingInput, _) => "󱤙",
-                    (UPowerDeviceKind::Keyboard, _) => "󰌌",
-                    (_, true) => "󰂱",
-                    (_, false) => "󰾰"
-                };
+                let icon = Self::icon_for_device(b);
                 let text: String = icon.to_string();
                 let (layout, sizes) = cr_text_layout(&cr, &text, PILL_FONT_SIZE, None).unwrap();
                 let color = get_color_gradient(b.warn);
@@ -719,13 +772,42 @@ impl PillModuleDevices {
             }
         }
         
-        let changed = w != self.animation.target_size.0;
-        if changed {
-            let sizes = (w, 20.0);
-            dbg_println!("{} target:{sizes:?}", "PillDevices update_data".blue());
-            self.animation.set_target(sizes);
+        let desired = if self.style == BoxStyle::VerticalPill {
+            let count = self.batteries.iter()
+                .filter(|battery| battery.percentage <= self.max_percentage)
+                .count();
+            if count == 0 {
+                (0.0, 0.0)
+            } else {
+                (VERTICAL_PILL_MODULE_SIZE, count as f64 * VERTICAL_PILL_MODULE_SIZE)
+            }
+        } else {
+            (w, 20.0)
+        };
+        let size_changed = desired != self.animation.target_size;
+        if size_changed {
+            dbg_println!("{} target:{desired:?}", "PillDevices update_data".blue());
+            self.animation.set_target(desired);
         }
-        changed
+        data_changed || size_changed
+    }
+
+    fn icon_for_device(battery: &BatteryDevice) -> &'static str {
+        match (&battery.kind, battery.is_bluetooth) {
+            (UPowerDeviceKind::Mouse, true) => "󰦋",
+            (UPowerDeviceKind::Mouse, false) => "󰍽",
+            (UPowerDeviceKind::Phone, true) => "󰏳",
+            (UPowerDeviceKind::Phone, false) => "󰏲",
+            (UPowerDeviceKind::Tablet, _) => "",
+            (UPowerDeviceKind::RemoteControl, _) => "󰻅",
+            (UPowerDeviceKind::Speakers, _) => "󰦢",
+            (UPowerDeviceKind::Headphones, true) => "󰥰",
+            (UPowerDeviceKind::Headset, true) => "󰥰",
+            (UPowerDeviceKind::GamingInput, _) => "󱤙",
+            (UPowerDeviceKind::Keyboard, _) => "󰌌",
+            (_, true) => "󰂱",
+            (_, false) => "󰾰",
+        }
     }
 }
 
@@ -1090,12 +1172,12 @@ impl Pill {
             needs_recalc: true,
 
             pill_clock: PillModuleClock::new(),
-            pill_battery: PillModuleLaptopBattery::new(),
+            pill_battery: PillModuleLaptopBattery::new(config.style),
             pill_warnings: PillModuleWarnings::new(config.style),
             pill_security: PillModuleSecurity::new(),
             pill_niri: PillModuleNiri::new(),
             pill_countdown: PillModuleCountdown::new(config.style),
-            pill_devices: PillModuleDevices::new(config.show_devices_battery_max_level),
+            pill_devices: PillModuleDevices::new(config.show_devices_battery_max_level, config.style),
             pill_notification_full: PillNotificationFull::new(),    
             pill_clock_rect: (0.0, 0.0),
             pill_battery_rect: (0.0, 0.0),
@@ -1400,22 +1482,22 @@ pub fn draw_vertical_gauge(
     let start = 135.0_f64.to_radians();
     let sweep = std::f64::consts::TAU * 0.75;
 
-    cr.set_source_rgba(1.0, 1.0, 1.0, 0.14);
+    /* cr.set_source_rgba(1.0, 1.0, 1.0, 0.14);
     cr.set_line_width((size * 3.5 / 60.0).max(2.0));
     cr.arc(cx, cy, radius, start, start + sweep);
     cr.stroke().unwrap();
 
     cr.set_source_rgba(gauge_color.0, gauge_color.1, gauge_color.2, gauge_color.3);
     cr.arc(cx, cy, radius, start, start + sweep * gauge_value.clamp(0.0, 1.0));
-    cr.stroke().unwrap();
+    cr.stroke().unwrap(); */
 
-    let (symbol_layout, symbol_size) = cr_text_layout(cr, center_symbol, PILL_FONT_SIZE, None).unwrap();
+    let (symbol_layout, symbol_size) = cr_text_layout(cr, center_symbol, PILL_FONT_SIZE * 1.4, None).unwrap();
     cr.set_source_rgba(gauge_color.0, gauge_color.1, gauge_color.2, gauge_color.3);
     cr.move_to(cx - symbol_size.0 / 2.0, cy - symbol_size.1 / 2.0);
     pangocairo::functions::show_layout(cr, &symbol_layout);
 
-    let (value_layout, value_size) = cr_text_layout(cr, bottom_text, 11.0, None).unwrap();
+    /* let (value_layout, value_size) = cr_text_layout(cr, bottom_text, PILL_FONT_SIZE, None).unwrap();
     let circle_bottom = cy + radius;
     cr.move_to(cx - value_size.0 / 2.0, circle_bottom - value_size.1 / 2.0);
-    pangocairo::functions::show_layout(cr, &value_layout);
+    pangocairo::functions::show_layout(cr, &value_layout); */
 }
