@@ -130,15 +130,10 @@ impl HeimdallrLayer {
             redraw_interval: [Duration::from_millis(500), Duration::from_millis(60_000)],
             config,
             notifications: vec![],
-            // notification_idx: 0,
             wob_expiration: None,
             wob_value: TweenState::new(0.0),
-            // animator: Animator::new(),
-            // frame_model: FrameModel::new(),
-            // security: MicCameraStatus { mic_active: vec!(), camera_active: vec!(), pristine: false },
             batteries: vec![],
             batteries_pristine: false,
-            // timer: Countdown::new(),
             pill_container: pill,
             pills_are_animating: false,
             workspaces: vec![],
@@ -150,7 +145,6 @@ impl HeimdallrLayer {
 
     pub fn update_security_data (&mut self, data: MicCameraStatus) {
         self.pill_container.update_data_security(&data);
-        // self.security = data; // TODO: Deprecated? Remove it?
     }
 
     pub fn update_niri_data (&mut self, data: Vec<WindowInfo>) {
