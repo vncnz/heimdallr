@@ -187,63 +187,15 @@ For example: ```echo "0.35" > /tmp/heimdallr_cmds```
 
 ## Security warning feature
 
-Heimdallr includes a lightweight, hardware-aware privacy monitor for microphones and cameras. Rather than relying solely on desktop notifications, it independently verifies when capture devices are actually in use by correlating PipeWire sessions with kernel-reported device activity.
+Heimdallr displays microphone and camera usage received from [Ratatoskr](https://github.com/vncnz/ratatoskr). The `pipewire` resource provides lists of active microphone and camera clients, and Heimdallr renders them in the existing security pill.
 
-### Why
-
-While many laptops have a hardware-wired LED for the camera, most microphones have no physical indicator. Furthermore, sophisticated software can sometimes bypass firmware-controlled LEDs. Heimdallr acts as your digital "status light" for these peripherals.
-
-Most software indicators only show what the sound server (PipeWire/PulseAudio) reports. Heimdallr can detect applications that access capture devices directly through ALSA or V4L2, even when they bypass PipeWire.
-
-Instead of trusting a single software layer, Heimdallr independently verifies device activity from multiple sources.
-
-### How
-
-Heimdallr monitors the runtime state of audio devices through /proc/asound together with accesses to microphone and camera device nodes under /dev, correlating this low-level information with PipeWire sessions.
+Ratatoskr is responsible for detecting capture-device usage; Heimdallr no longer monitors PipeWire, `/proc/asound`, or `/dev/video*` directly. When microphone or camera activity is reported, the pill remains visible until Ratatoskr reports that the activity is over.
 
 ## Timer
 
-Heimdallr got a new countdown functionality. Timer is set sending a new command with a string `timer` followed by desired time in format XXmYYs, for example:
+Countdown and stopwatch state is managed externally by [Ratatoskr](https://github.com/vncnz/ratatoskr). Heimdallr receives timer data from Ratatoskr and displays it in the existing timer pill.
 
-```bash
-echo "timer 10s" > /tmp/heimdallr_cmds
-echo "timer 1m30s" > /tmp/heimdallr_cmds
-echo "timer 15m" > /tmp/heimdallr_cmds
-```
-
-You can remove the timer with the command `timer off`:
-
-```bash
-echo "timer off" > /tmp/heimdallr_cmds
-```
-
-For your convenience, you can declare a function in your .bashrc like the following:
-
-```bash
-tm() {
-    echo "timer $1" > /tmp/heimdallr_cmds
-}
-```
-
-With this shortcut, you can set/remove a timer typing in your terminal just this:
-
-```bash
-tm 10s
-tm 1m30s
-tm off
-```
-
-When a timer is active, Heimdallr updates the UI at least once a second.
-
-The timer icon-and-text starts green and gradually shifts to yellow as it nears expiration. Once the timer expires, the background turns red, and the displayed value starts counting up (indicating how much time has passed since the deadline).
-
-![Timer running example](./screenshots/timer_running.png)
-![Timer zero example](./screenshots/timer_zero.png)
-![Timer expired example](./screenshots/timer_expired.png)
-
-## Stopwatch
-
-You can set the "timer" in stopwatch mode using the command `timer up`. Time starts from zero and move forward, like when the timer is expired but the icon remains green. Like in timer mode, you can remove the timer/stopwatch with the command `timer off`.
+See the Ratatoskr documentation for timer and stopwatch usage, supported commands, and examples.
 
 ## External batteries
 
