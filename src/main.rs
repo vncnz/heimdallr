@@ -14,7 +14,7 @@ use std::thread;
 use colored::Colorize;
 
 use crate::{
-    battery::{BatteryState, BatteryStats}, commands::start_command_listener, data::{BatteryDevice, BluetoothStats, IconChange, RatatoskrSocket, UPowerDeviceKind}, niri::{WindowInfo, WorkspaceInfo, handle_niri_command, set_urgent_windows, set_workspaces}, notifications::Notification, security::{MicCameraStatus, start_security_monitor}, utils::{Easing, ease, get_color_gradient, log_to_file, select_icon}
+    battery::{BatteryState, BatteryStats}, commands::start_command_listener, data::{BatteryDevice, BluetoothStats, IconChange, RatatoskrSocket, UPowerDeviceKind}, niri::{WindowInfo, WorkspaceInfo, handle_niri_command, set_urgent_windows, set_workspaces}, notifications::Notification, security::{MicCameraStatus, PipewireStatus}, utils::{Easing, ease, get_color_gradient, log_to_file, select_icon}
 };
 
 mod data;
@@ -213,18 +213,6 @@ fn main() {
         dbg_println!("{}", "Battery listener OK".green().to_string());
     });
 
-    let (tx_pipewire, rx_pipewire): (Sender<MicCameraStatus>, Receiver<MicCameraStatus>) = mpsc::channel();
-    thread::spawn(|| {
-        futures::executor::block_on(async {
-            if let Err(e) = start_security_monitor(tx_pipewire) {
-                log_to_file(format!("PipeWire listener error: {:?}", e));
-                dbg_println!("{}", format!("PipeWire listener error: {:?}", e).red().to_string());
-            } else {
-                dbg_println!("{}", "PipeWire listener OK".green().to_string());
-            }
-        });
-    });
-
     let (tx_niri, rx_niri): (Sender<Vec<WindowInfo>>, Receiver<Vec<WindowInfo>>) = mpsc::channel();
     let (tx_niri_workspaces, rx_niri_workspaces): (Sender<Vec<WorkspaceInfo>>, Receiver<Vec<WorkspaceInfo>>) = mpsc::channel();
     thread::spawn(|| {
@@ -392,21 +380,6 @@ fn main() {
             eprintln!("{}", "Battery update".yellow());
         }
 
-        /* if is_camera_in_use() {
-            eprintln!("{}", "Camera in use!".red());
-        } */
-
-        if let Ok(status) = rx_pipewire.try_recv() {
-            // app.mic_active = status.mic_active;
-            // app.camera_active = status.camera_active;
-            // app.request_redraw(&"pipewire");
-            // eprintln!("{}", "PipeWire update".bright_blue());
-            log_to_file(format!("{:?}", status).to_string());
-            println!("{}", format!("{:?}", status).red());
-            app.update_security_data(status);
-            app.request_redraw("security updated"); // TODO: in the new system, pill will know if it needs redraw, without forcing here
-        }
-
         // Poll niri events for window attention
         if let Ok(urgent_windows) = rx_niri.try_recv() {
             set_urgent_windows(urgent_windows.clone());
@@ -516,6 +489,25 @@ fn main() {
                 }
             }
 
+            if data.resource == "pipewire" {
+                if let Some(raw) = &data.data {
+                    match serde_json::from_value::<PipewireStatus>(raw.clone()) {
+                        Ok(status) => {
+                            app.update_security_data(status.into_mic_camera_status());
+                            app.request_redraw("pipewire security update");
+                        }
+                        Err(err) => eprintln!("Invalid pipewire message: {err}"),
+                    }
+                } else {
+                    app.update_security_data(MicCameraStatus {
+                        mic_active: Vec::new(),
+                        camera_active: Vec::new(),
+                        pristine: true,
+                    });
+                    app.request_redraw("pipewire security cleared");
+                }
+            }
+
             // Bluetooth data has a custom management
             if data.resource == "bt-batteries" {
                 // dbg_println!("{:?}", data);
@@ -620,15 +612,6 @@ fn main() {
                     }
                 }
             }
-        }
-
-        if let Ok(new_notif) = rx_notif.try_recv() {
-            println!("{:?}", new_notif);
-            if new_notif.reboot {
-                app.add_icon("reboot", "󱄋", get_color_gradient(1.0), 1.0, None);
-            }
-            app.update_notification_list(Some(new_notif));
-            app.request_redraw("notifications updated");
         }
 
         app.check_redraw_timeout();
