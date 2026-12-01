@@ -297,8 +297,7 @@ fn main() {
         if let Ok((kind, value)) = demo_rx.try_recv() {
             match (kind.as_str(), value.as_str()) {
                 ("timer", time) => {
-                    app.set_countdown(&time).ok();
-                    app.request_redraw("demo timer");
+                    eprintln!("Demo timer input is ignored: timer is managed externally by ratatoskr (version 0.3.0+): {}", time);
                 },
                 ("security", "on") => {
                     app.update_security_data(MicCameraStatus { mic_active: vec!["Firefox".to_string()], camera_active: vec![], pristine: true });
@@ -472,24 +471,7 @@ fn main() {
                     let parts: Vec<&str> = cmd.split(" ").collect();
                     match parts.as_slice() {
                         ["timer", value_str] => {
-                            match app.set_countdown(value_str) {
-                                Ok(secs) => {
-                                    if secs > 0 {
-                                        // app.update_timer_icon();
-                                    } else {
-                                        app.remove_icon("timer");
-                                    }
-                                    app.request_redraw("timer set");
-                                    eprintln!("Timer set to {} seconds", secs);
-                                },
-                                Err(err) => {
-                                    eprintln!("Error setting timer: {err}");
-                                }
-                            }
-                            /* match value_str.parse::<f64>() {
-                                Ok(value) => { eprintln!("Timer set to {} seconds", value); true },
-                                Err(_) => { eprintln!("Invalid number: {}", value_str); false }
-                            } */
+                            eprintln!("Timer command ignored: countdown is managed externally by ratatoskr (version 0.3.0+) ({value_str})");
                         }
                         
                         [kind, value_str] => {
@@ -518,27 +500,20 @@ fn main() {
         //println!("Ricevuto: {}", msg);
         if let Ok(data) = sock.rx.try_recv() {
             // println!("{} Ricevuto: {:?}", chrono::Local::now().format("%H:%M:%S%.3f"), data.resource);
-            if data.resource == "battery" {
-                // Now I'm trying to get battery infos internally!
-                /* if let Some(bat) = &data.data {
-                    let battery_eta = app.battery_eta;
-                    let battery_recharging = app.battery_recharging;
-                    // {"capacity": Number(177228.0), "color": String("#55FF00"), "eta": Number(380.0978088378906), "icon": String("\u{f0079}"), "percentage": Number(100), "state": String("Discharging"), "warn": Number(0.0), "watt": Number(7.76800012588501)}
-                    // let old_eta = app.battery_eta;
-                    // let old_state = app.battery_recharging;
-                    app.battery_eta = bat["eta"].as_f64();
-                    app.battery_recharging = match bat["state"].as_str().unwrap() {
-                        "Discharging" => Some(false),
-                        "Charging" => Some(true),
-                        _ => None
-                    };
-                    // println!("{:?}", bat);
-                    if battery_eta != app.battery_eta || battery_recharging != app.battery_recharging {
-                        app.request_redraw("battery");
+
+            if data.resource == "countdown" {
+                if let Some(raw) = &data.data {
+                    match serde_json::from_value::<crate::countdown::CountdownData>(raw.clone()) {
+                        Ok(countdown) => {
+                            app.update_countdown(countdown);
+                            app.request_redraw("countdown update");
+                        }
+                        Err(err) => eprintln!("Invalid countdown message: {err}"),
                     }
-                    // dbg_println!("{:?}", bat);
-                    // dbg_println!("battery {:?} {:?}", app.battery_recharging, app.battery_eta);
-                } */
+                } else {
+                    app.clear_countdown();
+                    app.request_redraw("countdown cleared");
+                }
             }
 
             // Bluetooth data has a custom management

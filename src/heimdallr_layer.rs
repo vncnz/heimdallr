@@ -181,17 +181,16 @@ impl HeimdallrLayer {
         let _ = self.pill_container.update_data_devices(self.batteries.clone());
     }
 
-    pub fn set_countdown (&mut self, input: &str) -> Result<u64, &'static str> {
-        self.pill_container.set_countdown(input)
+    pub fn update_countdown(&mut self, data: crate::countdown::CountdownData) {
+        let _ = self.pill_container.update_countdown(data);
+    }
+
+    pub fn clear_countdown(&mut self) {
+        let _ = self.pill_container.clear_countdown();
     }
 
     pub fn check_redraw_timeout(&mut self) {
-
-        // if self.pill_container.is_countdown_active() && self.last_redraw.elapsed() > Duration::from_secs(1) {
-        if self.pill_container.update_data_countdown() {
-            self.request_redraw("timer tick");
-        // } else if self.last_redraw.elapsed() > self.redraw_interval[1] {
-        } else if self.pill_container.update_data_clock() {
+        if self.pill_container.update_data_clock() {
             self.request_redraw("time");
         }
     }
