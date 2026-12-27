@@ -374,6 +374,15 @@ fn main() {
             }
         }
 
+        if let Ok(new_notif) = rx_notif.try_recv() {
+            println!("{:?}", new_notif);
+            if new_notif.reboot {
+                app.add_icon("reboot", "󱄋", get_color_gradient(1.0), 1.0, None);
+            }
+            app.update_notification_list(Some(new_notif));
+            app.request_redraw("notifications updated");
+        }
+
         if let Ok(bat) = rx_battery.try_recv() {
             app.update_battery_data(Some(bat));
             app.request_redraw(&"battery");
