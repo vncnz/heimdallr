@@ -87,13 +87,13 @@ Battery discharging, with power:
 
 ## Configuration
 
-You can configure frame color and clock presence with a json file in ```~/.config/heimdallr/config.json```:
+You can configure frame color and clock visibility with a json file in ```~/.config/heimdallr/config.json```:
 
 ```js
 {
     // "frame_color": [red,green,blue,alpha] | "worst-resource" | "random" | null,
     "pill_border_color": [red,green,blue,alpha] | "worst-resource" | "random" | null,
-    // "show_clock": "clock1" / "clock2" / null, // Deprecated in pill-ui
+    "show_clock": true / false,
     // "show_always_bluetooth": true / false, // Deprecated in pill-ui
     "hide_missing_ratatoskr": true / false,
     "show_watts": true / false,
@@ -108,7 +108,7 @@ For example:
 {
     // "frame_color": [0.2, 0.6, 1.0, 1.0],
     "pill_border_color": null,
-    // "show_clock": "clock1",
+    "show_clock": true,
     // "show_always_bluetooth": true,
     "hide_missing_ratatoskr": true,
     "show_watts": true,
@@ -123,6 +123,8 @@ For example:
 
 - `show_watts`: Set to `true` to show the power flow (in Watts, rounded to the nearest integer) alongside the battery ETA during charging and discharging.
 
+- `show_clock`: Set to `false` to hide the clock from the pill. Defaults to `true`.
+
 - `show_devices_battery_max_level`: Threshold for displaying connected external devices (such as Bluetooth mice, headsets, or wired phones). A device icon appears only if its battery level is at or below this percentage. Set to `100` or higher to keep all devices visible continuously.
 
 - `style`: Style of the information container: it can be a pill or a notch (respectively, `"pill"` or `"notch"` as a string)
@@ -133,7 +135,7 @@ Default values are the following:
 {
     "frame_color": null,
     "pill_border_color": null,
-    // "show_clock": null,
+    "show_clock": true,
     // "show_always_bluetooth": true,
     "show_devices_battery_max_level": 80,
     "hide_missing_ratatoskr": false,

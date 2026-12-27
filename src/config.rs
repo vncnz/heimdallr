@@ -91,7 +91,7 @@ impl<'de> Deserialize<'de> for FrameColor {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct Config {
     //#[serde(default)]
     // pub frame_color: FrameColor,
@@ -103,12 +103,31 @@ pub struct Config {
     pub hide_missing_ratatoskr: bool,
     #[serde(default)]
     pub show_watts: bool,
+    #[serde(default = "default_show_clock")]
+    pub show_clock: bool,
     #[serde(default)]
     pub style: BoxStyle,
 }
 
 fn default_show_devices_battery_max_level() -> f64 {
     80.0
+}
+
+fn default_show_clock() -> bool {
+    true
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            pill_border_color: FrameColor::default(),
+            show_devices_battery_max_level: default_show_devices_battery_max_level(),
+            hide_missing_ratatoskr: false,
+            show_watts: false,
+            show_clock: default_show_clock(),
+            style: BoxStyle::default(),
+        }
+    }
 }
 
 impl Config {
@@ -123,5 +142,21 @@ impl Config {
             eprintln!("Config JSON invalid, using default values: {err}");
             Self::default()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Config;
+
+    #[test]
+    fn show_clock_defaults_to_true_and_can_be_disabled() {
+        assert!(Config::default().show_clock);
+
+        let default_config: Config = serde_json::from_str("{}").unwrap();
+        let hidden_clock_config: Config = serde_json::from_str(r#"{"show_clock":false}"#).unwrap();
+
+        assert!(default_config.show_clock);
+        assert!(!hidden_clock_config.show_clock);
     }
 }

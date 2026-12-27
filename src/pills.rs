@@ -196,6 +196,7 @@ impl PillModuleBase {
 pub struct PillModuleClock {
     base: PillModuleBase,
     animation: AnimationState,
+    show_clock: bool,
 }
 
 impl PillModuleTrait for PillModuleClock {
@@ -210,14 +211,20 @@ impl PillModuleTrait for PillModuleClock {
 }
 
 impl PillModuleClock {
-    pub fn new() -> Self {
+    pub fn new(show_clock: bool) -> Self {
+        let initial_size = if show_clock { (45.0, 20.0) } else { (0.0, 0.0) };
         PillModuleClock {
-            base: PillModuleBase::with_size((45.0, 20.0)),
-            animation: AnimationState::with_size((45.0, 20.0)),
+            base: PillModuleBase::with_size(initial_size),
+            animation: AnimationState::with_size(initial_size),
+            show_clock,
         }
     }
 
     pub fn update_data(&mut self, cr: &cairo::Context) -> (bool, bool) {
+        if !self.show_clock {
+            return (false, false);
+        }
+
         let date = Local::now();
         let text = date.format("%H:%M").to_string();
 
@@ -1034,7 +1041,7 @@ impl Pill {
             needs_redraw: true,
             needs_recalc: true,
 
-            pill_clock: PillModuleClock::new(),
+            pill_clock: PillModuleClock::new(config.show_clock),
             pill_battery: PillModuleLaptopBattery::new(),
             pill_warnings: PillModuleWarnings::new(),
             pill_security: PillModuleSecurity::new(),
